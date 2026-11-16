@@ -1,0 +1,25 @@
+Start testing: Oct 10 13:02 中国标准时间
+----------------------------------------------------------
+1/1 Testing: modbus_rtu
+1/1 Test: modbus_rtu
+Command: "E:/Yusaka/varch/Embed/drivers/MODBUS/build-host/test_modbus_rtu.exe"
+Directory: E:/Yusaka/varch/Embed/drivers/MODBUS/build-host
+"modbus_rtu" start time: Oct 10 13:02 中国标准时间
+Output:
+----------------------------------------------------------
+-- bitfield --
+-- crc --
+-- frame --
+-- nonblock --
+-- fc-bits --
+-- fc-regs --
+== passed=221 failed=0 ==
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"modbus_rtu" end time: Oct 10 13:02 中国标准时间
+"modbus_rtu" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Oct 10 13:02 中国标准时间

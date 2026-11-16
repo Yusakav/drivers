@@ -1,0 +1,27 @@
+# ninja log v7
+4	54	8133117093969570	CMakeFiles/test_modbus_rtu.dir/tests/test_util.c.obj	8a0fa5605694e711
+3	55	8133117093959601	CMakeFiles/test_modbus_rtu.dir/modbus_rtu_crc.c.obj	148b4e13d263d5be
+4	56	8133117093959601	CMakeFiles/test_modbus_rtu.dir/tests/test_all.c.obj	30cf96ea6c379f19
+10	67	8133117094019404	CMakeFiles/modbus_rtu_lean_compile.dir/modbus_rtu_crc.c.obj	5a7637f360fa78f7
+6	68	8133117093989505	CMakeFiles/test_modbus_rtu.dir/tests/test_crc.c.obj	81dd73994f299d9f
+7	74	8133117093999471	CMakeFiles/test_modbus_rtu.dir/tests/test_frame.c.obj	22026f9385d8ca2
+5	78	8133117093979537	CMakeFiles/test_modbus_rtu.dir/tests/test_port_double.c.obj	8ab63cc513427a58
+5	80	8133117093969570	CMakeFiles/test_modbus_rtu.dir/tests/test_harness.c.obj	b05825f780192a24
+6	83	8133117093979537	CMakeFiles/test_modbus_rtu.dir/tests/test_bitfield.c.obj	585a160afd948b8a
+8	91	8133117094009437	CMakeFiles/test_modbus_rtu.dir/tests/test_fc_bits.c.obj	da5cb84f78789bfd
+9	92	8133117094009437	CMakeFiles/test_modbus_rtu.dir/tests/test_fc_regs.c.obj	7e6abc8ef8baebac
+2	92	8133117093949633	CMakeFiles/test_modbus_rtu.dir/modbus_rtu.c.obj	d4ec18337ebd695c
+7	95	8133117093999471	CMakeFiles/test_modbus_rtu.dir/tests/test_nonblock.c.obj	258faec4afb7d593
+9	96	8133117094019404	CMakeFiles/modbus_rtu_lean_compile.dir/modbus_rtu.c.obj	7f5ab974863db0b0
+95	138	8133117094876534	test_modbus_rtu.exe	23b19ab8a59a9911
+5	61	8133117326831052	CMakeFiles/test_modbus_rtu.dir/tests/test_all.c.obj	30cf96ea6c379f19
+6	72	8133117326841016	CMakeFiles/test_modbus_rtu.dir/tests/test_harness.c.obj	b05825f780192a24
+6	81	8133117326850986	CMakeFiles/test_modbus_rtu.dir/tests/test_port_double.c.obj	8ab63cc513427a58
+7	81	8133117326860953	CMakeFiles/test_modbus_rtu.dir/tests/test_frame.c.obj	22026f9385d8ca2
+10	82	8133117326880894	CMakeFiles/test_modbus_rtu.dir/tests/test_fc_bits.c.obj	da5cb84f78789bfd
+9	87	8133117326870929	CMakeFiles/test_modbus_rtu.dir/tests/test_nonblock.c.obj	258faec4afb7d593
+7	89	8133117326850986	CMakeFiles/test_modbus_rtu.dir/tests/test_bitfield.c.obj	585a160afd948b8a
+11	90	8133117326900828	CMakeFiles/modbus_rtu_lean_compile.dir/modbus_rtu.c.obj	7f5ab974863db0b0
+11	97	8133117326890855	CMakeFiles/test_modbus_rtu.dir/tests/test_fc_regs.c.obj	7e6abc8ef8baebac
+4	101	8133117326821086	CMakeFiles/test_modbus_rtu.dir/modbus_rtu.c.obj	d4ec18337ebd695c
+101	150	8133117327798442	test_modbus_rtu.exe	23b19ab8a59a9911
