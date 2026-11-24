@@ -22,7 +22,7 @@
 #include <stdint.h>
 
 /* ===== 示例参数 ===== */
-#define EXAMPLE_LED_COUNT 1U    /**< 灯珠数量 */
+#define EXAMPLE_LED_COUNT 14U    /**< 灯珠数量 */
 #define EXAMPLE_STEPS 200U      /**< 每对颜色之间的插值步数（0..200 共 201 个采样点） */
 #define EXAMPLE_DELAY_MS 10U    /**< step 调用间隔（毫秒）—— 200×10ms = 2s 走完一对颜色 */
 

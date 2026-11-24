@@ -16,11 +16,12 @@
 #include <stdio.h>
 
 /* ==================== 日志等级 ==================== */
-#define LOG_LVL_DEBUG  0U  /**< 调试 */
-#define LOG_LVL_INFO   1U  /**< 信息 */
+
+#define LOG_LVL_OFF    0U  /**< 关闭 */
+#define LOG_LVL_ERROR  1U  /**< 错误 */
 #define LOG_LVL_WARN   2U  /**< 警告 */
-#define LOG_LVL_ERROR  3U  /**< 错误 */
-#define LOG_LVL_OFF    4U  /**< 关闭 */
+#define LOG_LVL_INFO   3U  /**< 信息 */
+#define LOG_LVL_DEBUG  4U  /**< 调试 */
 
 #ifndef LOG_LEVEL
     #define LOG_LEVEL LOG_LVL_DEBUG
