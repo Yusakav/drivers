@@ -82,6 +82,18 @@
 #ifndef CLP_USB_PACKET
 #define CLP_USB_PACKET   64u      /* usb_cdc_port_write 单次上限 */
 #endif
+
+/* ---------------- 蜂鸣器外设扩展（GRP=4 USER, CMD 8~17）---------------- */
+#ifndef CLP_F_BUZZER
+#define CLP_F_BUZZER     1
+#endif
+#ifndef CLP_BUZ_MAX_NOTES
+#define CLP_BUZ_MAX_NOTES 40u
+#endif
+#define CLP_BUZ_RECORD_MAX (4u + 3u * CLP_BUZ_MAX_NOTES)   /* 124B */
+#define CLP_BUZ_SLOT_BASE  0x7100u   /* DataFlash 覆盖槽区，止于 0x7900（SNV 0x7E00 之前） */
+#define CLP_BUZ_SLOT_SIZE  128u
+#define CLP_BUZ_SLOT_NUM   16u
 #define CLP_BYTE_TIMEOUT_MS  20u    /* 帧内字节间隔超时，仅 UART 传输生效（USB/BLE 靠 CRC 重同步） */
 #define CLP_AUTH_IDLE_MS     60000u
 #define CLP_AUTH_MAX_FAIL    5u

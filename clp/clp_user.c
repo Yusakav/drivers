@@ -1,7 +1,11 @@
-/* USER 组：GPIO / ADC / PWM / 透传 */
+/* USER 组：GPIO / ADC / PWM / 蜂鸣器 / 透传 */
 #include <string.h>
 #include "clp.h"
 #include "clp_hal.h"
+
+#if CLP_F_BUZZER
+extern int clp_h_buz(clp_ctx_t *c, const clp_req_t *q, clp_rsp_t *r);
+#endif
 
 /* PIN 6bit：0~15=PA0~PA15，16~39=PB0~PB23（按封装裁剪，由 HAL 返回失败） */
 #define PIN_MAX 39u
@@ -96,5 +100,16 @@ const clp_cmd_t clp_tbl_user[32] = {
     [USER_GPIO_GET] = { h_gpio_get, 0 },
     [USER_ADC_READ] = { h_adc,      0 },
     [USER_PWM_SET]  = { h_pwm,      0 },
+#if CLP_F_BUZZER
+    [USER_BUZ_PLAY]    = { clp_h_buz, 0 },
+    [USER_BUZ_STOP]    = { clp_h_buz, 0 },
+    [USER_BUZ_TONE]    = { clp_h_buz, 0 },
+    [USER_BUZ_STATUS]  = { clp_h_buz, 0 },
+    [USER_BUZ_LIST]    = { clp_h_buz, 0 },
+    [USER_BUZ_GET]     = { clp_h_buz, 0 },
+    [USER_BUZ_SET]     = { clp_h_buz, 0 },
+    [USER_BUZ_DEL]     = { clp_h_buz, 0 },
+    [USER_BUZ_PREVIEW] = { clp_h_buz, 0 },
+#endif
     [USER_RAW]      = { h_raw,      0 },
 };
