@@ -4,7 +4,7 @@
 #include "clp_hal.h"
 
 #if CLP_F_BUZZER
-extern int clp_h_buz(clp_ctx_t *c, const clp_req_t *q, clp_rsp_t *r);
+#include "clp_buzzer_proto.h"
 #endif
 
 /* PIN 6bit：0~15=PA0~PA15，16~39=PB0~PB23（按封装裁剪，由 HAL 返回失败） */
@@ -101,15 +101,15 @@ const clp_cmd_t clp_tbl_user[32] = {
     [USER_ADC_READ] = { h_adc,      0 },
     [USER_PWM_SET]  = { h_pwm,      0 },
 #if CLP_F_BUZZER
-    [USER_BUZ_PLAY]    = { clp_h_buz, 0 },
-    [USER_BUZ_STOP]    = { clp_h_buz, 0 },
-    [USER_BUZ_TONE]    = { clp_h_buz, 0 },
-    [USER_BUZ_STATUS]  = { clp_h_buz, 0 },
-    [USER_BUZ_LIST]    = { clp_h_buz, 0 },
-    [USER_BUZ_GET]     = { clp_h_buz, 0 },
-    [USER_BUZ_SET]     = { clp_h_buz, 0 },
-    [USER_BUZ_DEL]     = { clp_h_buz, 0 },
-    [USER_BUZ_PREVIEW] = { clp_h_buz, 0 },
+    [USER_BUZ_PLAY]    = { clp_buz_play,    0 },
+    [USER_BUZ_STOP]    = { clp_buz_stop,    0 },
+    [USER_BUZ_TONE]    = { clp_buz_tone,    0 },
+    [USER_BUZ_STATUS]  = { clp_buz_status,  0 },
+    [USER_BUZ_LIST]    = { clp_buz_list,    0 },
+    [USER_BUZ_GET]     = { clp_buz_get,     0 },
+    [USER_BUZ_SET]     = { clp_buz_set,     0 },
+    [USER_BUZ_DEL]     = { clp_buz_del,     0 },
+    [USER_BUZ_PREVIEW] = { clp_buz_preview, 0 },
 #endif
     [USER_RAW]      = { h_raw,      0 },
 };

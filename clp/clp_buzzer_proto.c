@@ -2,9 +2,12 @@
 #include "clp.h"
 #include "clp_hal.h"
 #include "buzzer.h"
-#include "clp_buzzer.h"
+#include "clp_buzzer_proto.h"
 
 #if CLP_F_BUZZER
+
+/* 记录最近一次 CLP 播放命令来自哪条链路，BUZ_DONE 事件回到原链路 */
+static uint8_t g_buz_link;
 
 static const clp_param_def_t k_buz_params[] = {
     /*  PARAM_ID            maxlen off  变量地址                    默认值        */
@@ -18,7 +21,11 @@ static const clp_param_def_t k_buz_params[] = {
 void clp_buz_init(clp_ctx_t *c)
 {
     buz_init();
+#if CLP_F_CFG
     clp_param_register_user(c, k_buz_params, (uint8_t)(sizeof k_buz_params / sizeof k_buz_params[0]));
+#else
+    (void)c;
+#endif
 }
 
 void clp_buz_poll(clp_ctx_t *c)
@@ -27,7 +34,7 @@ void clp_buz_poll(clp_ctx_t *c)
     buz_poll();
     if (buz_take_done(&id, &why) && g_buz_cfg.evt_en) {      /* 播放结束 / 被停止 / 被抢占 */
         uint8_t b[2] = { id, why };
-        clp_send_event(c, G_USER, EVT_USER_BUZ_DONE, b, 2);
+        clp_send_event_link(c, g_buz_link, G_USER, EVT_USER_BUZ_DONE, b, 2);
     }
 }
 
@@ -45,7 +52,7 @@ static int map_err(int rc)
 /* PLAY: ID [VOL] [LOOP]（0xFF=用音效自带）→ RESULT(0=已开始 1=跳过 2=优先级低被忽略) */
 int clp_buz_play(clp_ctx_t *c, const clp_req_t *q, clp_rsp_t *r)
 {
-    CLP_UNUSED(c);
+    g_buz_link = c->cur_link;
     if (q->len < 1 || q->len > 3) return ST_LEN_ERR;
     uint8_t id = q->p[0];
     uint8_t vol  = q->len > 1 ? q->p[1] : BUZ_ARG_DEFAULT;
@@ -70,7 +77,7 @@ int clp_buz_stop(clp_ctx_t *c, const clp_req_t *q, clp_rsp_t *r)
 /* TONE: FREQ(2) DUR_MS(2) VOL(1)，DUR ≤ 10000 */
 int clp_buz_tone(clp_ctx_t *c, const clp_req_t *q, clp_rsp_t *r)
 {
-    CLP_UNUSED(c); CLP_UNUSED(r);
+    g_buz_link = c->cur_link; CLP_UNUSED(r);
     if (q->len != 5) return ST_LEN_ERR;
     uint16_t dur = rd16(q->p + 2);
     if (dur > 10000) return ST_BAD_PARAM;
@@ -131,7 +138,7 @@ int clp_buz_del(clp_ctx_t *c, const clp_req_t *q, clp_rsp_t *r)
 /* PREVIEW: 完整记录，临时播放，不保存 */
 int clp_buz_preview(clp_ctx_t *c, const clp_req_t *q, clp_rsp_t *r)
 {
-    CLP_UNUSED(c); CLP_UNUSED(r);
+    g_buz_link = c->cur_link; CLP_UNUSED(r);
     return map_err(buz_preview(q->p, q->len));
 }
 

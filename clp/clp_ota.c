@@ -10,6 +10,7 @@ void clp_ota_init(clp_ctx_t *c)
 {
     memset(&c->ota, 0, sizeof c->ota);
     c->ota.erased_pg = -1;
+    c->ota_owner = 0xFF;                   /* OTA 状态共享，同一时刻只允许一条链路操作 */
 }
 
 /* START: FLAGS(1) FW_VER(2) SIZE(4) CRC32(4) WINDOW(1) RSV(1)
@@ -26,6 +27,8 @@ static int h_start(clp_ctx_t *c, const clp_req_t *q, clp_rsp_t *r)
     uint32_t size = rd32(q->p + 3), crc = rd32(q->p + 7);
     uint8_t  win = q->p[11];
 
+    if ((o->st == OTA_RECEIVING || o->st == OTA_RECEIVED) &&
+        c->ota_owner != c->cur_link) return ST_BUSY;
     if (o->st == OTA_ACTIVATING) return ST_STATE_ERR;
     if (target == 3) return ST_BAD_PARAM;
     if (target != 0 || (fl & 0x0C)) return ST_UNSUPPORTED;      /* 仅 App；暂不支持加密/压缩 */
@@ -40,6 +43,7 @@ static int h_start(clp_ctx_t *c, const clp_req_t *q, clp_rsp_t *r)
     o->window = win ? (win > 32 ? 32 : win) : 1;
     o->next = 0; o->ver = ver; o->size = size; o->crc = crc; o->erased_pg = -1;
     o->total = (uint16_t)((size + k_blk[code] - 1) / k_blk[code]);
+    c->ota_owner = c->cur_link;                   /* 后续 DATA/END/ACTIVATE 只接受本链路 */
 
     r->d[0] = (uint8_t)code; r->d[1] = o->window; r->len = 2;
     return ST_OK;
@@ -50,6 +54,7 @@ static int h_data(clp_ctx_t *c, const clp_req_t *q, clp_rsp_t *r)
 {
     clp_ota_t *o = &c->ota;
     if (o->st != OTA_RECEIVING) return ST_STATE_ERR;
+    if (c->ota_owner != c->cur_link) return ST_BUSY;
     if (q->len < 3) return ST_LEN_ERR;
 
     uint16_t idx = rd16(q->p), n = (uint16_t)(q->len - 2);
@@ -99,6 +104,7 @@ static int h_end(clp_ctx_t *c, const clp_req_t *q, clp_rsp_t *r)
     clp_ota_t *o = &c->ota;
     if (!CLP_F_OTA) return ST_UNSUPPORTED;
     if (o->st != OTA_RECEIVED) return ST_STATE_ERR;
+    if (c->ota_owner != c->cur_link) return ST_BUSY;
 
     uint32_t calc;
     if (stage_crc(o->size, &calc)) { c->flash_err = 1; return ST_FLASH_ERR; }
@@ -112,6 +118,7 @@ static int h_end(clp_ctx_t *c, const clp_req_t *q, clp_rsp_t *r)
     }
     o->erased_pg = (int32_t)(CLP_STAGE_SIZE / CLP_FLASH_PAGE) - 1;
     o->st = OTA_VERIFIED;
+    c->ota_evt_link = c->cur_link;
     c->ota_done_evt = 1;                                      /* EVT_OTA_DONE 由 clp_poll 在应答之后发出 */
     return ST_OK;
 }
@@ -127,6 +134,7 @@ static int h_abort(clp_ctx_t *c, const clp_req_t *q, clp_rsp_t *r)
 {
     CLP_UNUSED(q); CLP_UNUSED(r);
     if (c->ota.st == OTA_ACTIVATING) return ST_STATE_ERR;
+    if (c->ota.st != OTA_IDLE && c->ota_owner != c->cur_link) return ST_BUSY;
     clp_ota_init(c);
     return ST_OK;
 }
@@ -136,6 +144,7 @@ static int h_activate(clp_ctx_t *c, const clp_req_t *q, clp_rsp_t *r)
 {
     if (q->len != 1) return ST_LEN_ERR;
     if (c->ota.st != OTA_VERIFIED) return ST_STATE_ERR;
+    if (c->ota_owner != c->cur_link) return ST_BUSY;
     if (clp_hal_iap_commit()) { c->flash_err = 1; return ST_FLASH_ERR; }
     c->ota.st = OTA_ACTIVATING;
     if (q->p[0] & 1) { clp_defer(c, PEND_REBOOT, 50, 0, 0, 0); r->flags |= FL_DEFERRED; }

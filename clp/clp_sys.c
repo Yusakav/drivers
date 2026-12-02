@@ -16,7 +16,7 @@ static uint16_t caps(const clp_ctx_t *c)
     if (CLP_HAS_gpio_cfg || CLP_HAS_gpio_read)                       v |= 1u << 3;
     if (CLP_HAS_adc_read)                                       v |= 1u << 4;
     if (CLP_HAS_pwm_set)                                        v |= 1u << 5;
-    if (c->transport == CLP_TR_BLE)                        v |= 1u << 7;
+    if (c->transport == CLP_TR_BLE || c->transport == CLP_TR_MESH) v |= 1u << 7;
     if (CLP_HAS_time_set)                                       v |= 1u << 10;
     return v;
 }
@@ -77,7 +77,7 @@ static int h_link_cfg(clp_ctx_t *c, const clp_req_t *q, clp_rsp_t *r)
     uint8_t code = q->p[0] >> 4, pl = q->p[1];
     if (code != 0xF && code > 9) return ST_BAD_PARAM;
     if (pl && (pl < 16 || pl > CLP_MAX_PAYLOAD)) return ST_BAD_PARAM;
-    if (c->transport == CLP_TR_BLE) code = 0xF;                     /* BLE 忽略波特率 */
+    if (c->transport == CLP_TR_BLE || c->transport == CLP_TR_MESH) code = 0xF; /* BLE/Mesh 忽略波特率 */
     if (code != 0xF && !CLP_HAS_set_baud) return ST_UNSUPPORTED;
     uint8_t cur = 0xF;
     for (uint8_t i = 0; i < 10; i++) if (clp_baud_tbl[i] == c->baud) cur = i;

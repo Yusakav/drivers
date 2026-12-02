@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include "clp_conf.h"
 
-enum { CLP_TR_UART = 0, CLP_TR_USB = 1, CLP_TR_BLE = 2 };
+enum { CLP_TR_UART = 0, CLP_TR_USB = 1, CLP_TR_BLE = 2, CLP_TR_MESH = 3 };
 
 #define CLP_SOF  0xA5
 #define CLP_VER  0x10                 /* MAJOR[7:4] MINOR[3:0] */
@@ -48,13 +48,16 @@ enum { SYS_PING, SYS_REBOOT, SYS_RESET, SYS_ENTER_BL, SYS_SLEEP,
 enum { INFO_GET, INFO_STATS, INFO_CLR_STATS };
 enum { OTA_START, OTA_DATA, OTA_END, OTA_QUERY, OTA_ABORT, OTA_ACTIVATE };
 enum { CFG_GET, CFG_SET, CFG_SAVE, CFG_DEFAULT };
-enum { USER_GPIO_SET, USER_GPIO_GET, USER_ADC_READ, USER_PWM_SET, USER_RAW = 31 };
+enum { USER_GPIO_SET, USER_GPIO_GET, USER_ADC_READ, USER_PWM_SET,
+       USER_BUZ_PLAY = 8, USER_BUZ_STOP, USER_BUZ_TONE, USER_BUZ_STATUS,
+       USER_BUZ_LIST, USER_BUZ_GET, USER_BUZ_SET, USER_BUZ_DEL,
+       USER_BUZ_PREVIEW, USER_RAW = 31 };
 enum { DBG_ECHO, DBG_READ_MEM, DBG_WRITE_MEM, DBG_LOG_CTRL, DBG_FAULT_DUMP, DBG_SELFTEST };
 
 /* ---- 事件号（GRP/CMD 即事件 ID）---- */
 enum { EVT_SYS_BOOT = 0, EVT_SYS_ALERT = 1, EVT_SYS_WAKE = 2 };
 enum { EVT_OTA_PROGRESS = 0, EVT_OTA_DONE = 1 };
-enum { EVT_USER_GPIO = 0, EVT_USER_RAW = 1 };
+enum { EVT_USER_GPIO = 0, EVT_USER_RAW = 1, EVT_USER_BUZ_DONE = 17 };
 enum { EVT_DBG_LOG = 0, EVT_DBG_FAULT = 1 };
 
 /* GET_INFO 字段掩码 */
@@ -103,27 +106,64 @@ typedef struct {
     const char *defstr;    /* BLOB 默认字符串 */
 } clp_param_def_t;
 
+typedef void (*clp_tx_fn_t)(uint8_t link, const uint8_t *p, uint16_t n, void *user);
+
+/* 每条链路独立状态：接收字节流、分片上限、发送序号、认证与 LINK_CFG 试用期。
+ * 共享资源（CFG/OTA/统计/延迟动作）仍保存在 clp_ctx_t 中。 */
+typedef struct {
+    uint8_t  used;
+    uint8_t  transport;
+    uint16_t max_payload;
+    /* rx */
+    uint8_t  rx_st, rx_idx;
+    uint16_t rx_crc;
+    uint32_t rx_last;
+    uint8_t  f[3 + CLP_MAX_PAYLOAD];
+    /* tx seq */
+    uint8_t  tx_seq;
+    /* 认证 */
+    uint8_t  authed, nonce_ok, auth_fail;
+    uint8_t  nonce[8];
+    uint32_t auth_ctr, auth_last, auth_lock_until;
+    /* LINK_CFG 试用期 */
+    uint8_t  baud_probation;
+    uint32_t baud_prev, baud_deadline;
+    uint16_t payload_prev;
+#if CLP_F_RX_FRAG
+    uint8_t  ra_on, ra_next, ra_h1;
+    uint16_t ra_len;
+    uint8_t  ra_buf[CLP_REASM_MAX];
+#endif
+} clp_link_t;
+
+#define CLP_LNK(c)    (&(c)->lnk[(c)->cur_link])
+#define CLP_MP(c)     (CLP_LNK(c)->max_payload)
+#define CLP_TR(c)     (CLP_LNK(c)->transport)
+#define CLP_AUTHED(c) (CLP_LNK(c)->authed)
+
 struct clp_ctx {
-    uint8_t  transport, time_valid;
+    /* 当前活动链路。c->transport / c->max_payload / c->rx_* / c->authed 等
+     * 是当前链路状态的镜像，切换时由 clp_select_link() 保存并恢复。 */
+    uint8_t  cur_link, transport, time_valid;
     uint16_t max_payload;
     uint16_t ext_flags;            /* 应用置位：LOW_BAT/BLE_CONN/USB_CONN 及 bit11~15 用户位 */
     uint32_t baud, boot_ms;
     /* rx */
     uint8_t  rx_st, rx_idx; uint16_t rx_crc; uint32_t rx_last;
-    uint8_t  f[3 + CLP_MAX_PAYLOAD];
+    uint8_t *f;
     /* tx */
     uint8_t  tx_seq; uint8_t tx_buf[6 + CLP_MAX_PAYLOAD];
     /* rsp / 去重缓存 */
-    clp_rsp_t rsp, dd_rsp; uint8_t dd_valid, dd_seq, dd_h1;
+    clp_rsp_t rsp, dd_rsp; uint8_t dd_valid, dd_seq, dd_h1, dd_link;
     /* 请求分片重组 */
 #if CLP_F_RX_FRAG
-    uint8_t  ra_on, ra_next, ra_h1; uint16_t ra_len; uint8_t ra_buf[CLP_REASM_MAX];
+    uint8_t  ra_on, ra_next, ra_h1; uint16_t ra_len; uint8_t *ra_buf;
 #endif
     /* 认证 */
     uint8_t  authed, nonce_ok, auth_fail; uint8_t nonce[8]; uint32_t auth_ctr;
     uint32_t auth_last, auth_lock_until;
     /* 延迟动作 */
-    uint8_t  pend, pend_arg[3]; uint32_t pend_due;
+    uint8_t  pend, pend_arg[3], pend_link; uint32_t pend_due;
     /* LINK_CFG 试用期 */
     uint8_t  baud_probation; uint32_t baud_prev, baud_deadline; uint16_t payload_prev;
     /* 统计 */
@@ -133,7 +173,10 @@ struct clp_ctx {
     clp_cfg_t cfg; uint8_t cfg_dirty; uint8_t flash_err;
     const clp_param_def_t *user_params; uint8_t n_user_params;
     uint8_t  log_en, log_level;
-    uint8_t  ota_done_evt;
+    uint8_t  ota_done_evt, ota_owner, ota_evt_link;
+    /* 发送回调：按链路分发，为空时回退到 clp_hal_tx() */
+    clp_tx_fn_t tx_fn; void *tx_user;
+    clp_link_t lnk[CLP_LINK_MAX];
 };
 
 /* ---- 小端读写 ---- */
@@ -143,12 +186,17 @@ static inline void wr16(uint8_t *p, uint16_t v){ p[0] = (uint8_t)v; p[1] = (uint
 static inline void wr32(uint8_t *p, uint32_t v){ p[0]=(uint8_t)v; p[1]=(uint8_t)(v>>8); p[2]=(uint8_t)(v>>16); p[3]=(uint8_t)(v>>24); }
 
 /* ---- 对外 API ---- */
-void     clp_init(clp_ctx_t *c, uint8_t transport);        /* USB 传 CLP_TR_USB */
+void     clp_init(clp_ctx_t *c, uint8_t transport);        /* 初始化共享状态与链路 0 */
+void     clp_select_link(clp_ctx_t *c, uint8_t link);      /* 切换当前处理链路 */
+int      clp_link_config(clp_ctx_t *c, uint8_t link, uint8_t transport, uint16_t max_payload);
+void     clp_set_tx(clp_ctx_t *c, clp_tx_fn_t fn, void *user); /* 注册按链路的发送回调 */
 int      clp_rx_byte(clp_ctx_t *c, uint8_t b);                  /* 字节流；返回 1=收到有效帧 */
-void     clp_rx_buf(clp_ctx_t *c, const uint8_t *p, uint16_t n); /* BLE: 一次 Write = 一帧 */
-void     clp_poll(clp_ctx_t *c);                                 /* 主循环周期调用 */
-void     clp_set_max_payload(clp_ctx_t *c, uint16_t n);          /* BLE MTU 协商后调用 */
+void     clp_rx_buf(clp_ctx_t *c, const uint8_t *p, uint16_t n); /* 字节流，可跨多次调用 */
+void     clp_rx_buf_link(clp_ctx_t *c, uint8_t link, const uint8_t *p, uint16_t n);
+void     clp_poll(clp_ctx_t *c);                                 /* 主循环周期调用，轮询所有链路 */
+void     clp_set_max_payload(clp_ctx_t *c, uint16_t n);          /* 设置当前链路分片长度 */
 void     clp_send_event(clp_ctx_t *c, uint8_t grp, uint8_t cmd, const uint8_t *p, uint16_t n);
+void     clp_send_event_link(clp_ctx_t *c, uint8_t link, uint8_t grp, uint8_t cmd, const uint8_t *p, uint16_t n);
 void     clp_evt_boot(clp_ctx_t *c);
 void     clp_evt_alert(clp_ctx_t *c, uint8_t bits, uint16_t value);
 void     clp_evt_gpio(clp_ctx_t *c, uint8_t pin, uint8_t level);

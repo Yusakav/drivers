@@ -9,7 +9,7 @@
 #include "clp.h"
 #include "clp_hal.h"
 #include "clp_buzzer.h"
-#include "app_buzzer.h"
+// #include "app_buzzer.h"
 
 #if CLP_F_BUZZER
 

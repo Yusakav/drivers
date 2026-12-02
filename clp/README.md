@@ -1,6 +1,6 @@
-# CLP v1.0 —— CH58X / mesh_switch 通信协议栈
+# CLP v1.0 —— CH58X 多链路通信协议栈（USB / BLE / Mesh）
 
-放置位置：`C:\Users\yusaka\Desktop\wch\drivers\clp\`
+放置位置：`D:\Project\drivers\clp\`
 
 ## 文档
 **完整协议规范与「如何添加新协议」见 [docs/PROTOCOL.md](docs/PROTOCOL.md)**
@@ -11,21 +11,38 @@
 | clp_conf.h | **唯一需要改的配置**：功能开关、缓冲大小、设备版本、Flash 布局 |
 | clp_hal.h | HAL 函数声明（直接调用，无回调表；未启用功能是 inline 桩，编译器整块优化掉） |
 | clp_hal_ch58x.c | CH58X 实现（Flash/DataFlash/复位/UID/IAP 标志/认证/故障转储） |
-| clp_app.c/.h | 胶水层：usb_app.c 只需调 3 个函数 + 提供 `clp_usb_send` |
+| clp_app.c/.h | 胶水层：USB/BLE/Mesh 链路注册与发送分发；USB CDC 走 `clp_usb_send` |
 | clp.h clp_core.c clp_crc.c | 帧收发、重同步、去重、分片、分发、CRC |
 | clp_sys/info/ota/param/user/dbg.c | 各命令组；clp_auth.c = SHA256/HMAC + 认证 |
 | test/test_host.c | 主机自测（模拟 Flash） |
+| clp_buzzer_proto.c/.h | 蜂鸣器 CLP 协议（`USER_BUZ_*`，完成后回 `EVT_USER_BUZ_DONE`） |
+| buzzer.c/.h + buzzer_hw_ch58x.c | 蜂鸣器播放器/音效库 + CH58X TMR 硬件适配（TMR/GPIO 由 `BUZZER_CFG_*` 决定） |
 
-## 接入 usb_app.c（CDC）
+## 多链路接入（USB / BLE / Mesh）
 ```c
 #include "clp_app.h"
-clp_app_init();     // 初始化处调用一次（USB 与 TMOS 起来之后）
-clp_app_poll();     // 主循环 / TMOS 周期任务里调用：内部 usb_cdc_read 取数据 → 协议 → 延迟动作
+
+clp_app_init();                              // 初始化一次
+clp_app_set_ble_tx(ble_tx);                  // 注册 BLE 发送（USB 已内置）
+clp_app_set_mesh_tx(mesh_tx);                // 注册 Mesh 发送
+clp_app_on_usb_rx(buf, n);                   // 各链路收到字节时喂入
+clp_app_on_ble_rx(buf, n);
+clp_app_on_mesh_rx(buf, n);
+clp_app_poll();                              // 主循环 / TMOS 周期调用
 ```
-- 发送内部直接调 `usb_cdc_write`，会循环写完；持续 50ms 写不进去（主机没开串口）就放弃该帧。
-- 如果 usb_app.c 自己已经在读 CDC（例如要和旧 OTA 协议复用同一个口），在 `clp_conf.h` 里 `-DCLP_USB_PUMP=0`，把读到的字节交给 `clp_app_on_usb_rx(buf, n)`。
-- 字节流模式下帧可以跨多次读取；USB 不启用字节间隔超时（轮询间隔可能 >20ms），丢字节由 CRC + 重同步恢复。
-- 不要在 USB 中断里调用 CLP（会擦写 Flash），只在主循环/任务里调。
+- 每条链路独立保存接收状态、去重、认证、发送序号和 `max_payload`；CFG/OTA/统计等设备资源共用。
+- 链路 ID：`CLP_APP_LINK_USB` / `CLP_APP_LINK_BLE` / `CLP_APP_LINK_MESH`。
+- 帧在所有链路上都按**字节流**解析，可跨多次读取；重同步由 SOF + CRC 完成。
+- BOOT 事件在每条链路首次收到数据时发送，避免 USB 未枚举时阻塞初始化。
+- OTA 由首次 `OTA_START` 的链路持有；其他链路发 `OTA_DATA/END/ACTIVATE` 返回 `BUSY`。
+- USB 发送先写入 136B 待发缓冲，由 `clp_app_poll()` 持续搬运；上一帧未发完时丢弃新帧（由主机重试），不阻塞 TMOS。
+- 若 `usb_app.c` 自己读 CDC，在 `clp_conf.h` 设 `CLP_USB_PUMP=0`，把字节交给 `clp_app_on_usb_rx()`。
+- 不要在 USB/BLE 中断里执行 Flash 擦写类命令；统一在 `clp_app_poll()` 的主循环上下文处理。
+
+## 蜂鸣器（CLP USER 组）
+- 命令：`USER_BUZ_PLAY/STOP/TONE/STATUS/LIST/GET/SET/DEL/PREVIEW`（8~16），播放完成向原链路回 `EVT_USER_BUZ_DONE`（17）。
+- 播放器 `buzzer.c` 与芯片无关；`buzzer.h` 是公共接口，`buzzer_hw_ch58x.c` 负责 TMR/GPIO/重映射，具体引脚和 TMR 由 `BUZZER_CFG_*` 决定。
+- 记录存储在 DataFlash 0x7100 起 8 个 256B 槽；`CLP_F_BUZZER` 依赖 `CLP_F_CFG`。
 
 ## 存储布局
 ### CodeFlash（CH582M 448KB，FLASH_ROM_MAX_SIZE=0x70000）
@@ -41,14 +58,15 @@ clp_app_poll();     // 主循环 / TMOS 周期任务里调用：内部 usb_cdc_r
 | 偏移 | 大小 | 使用者 | 说明 |
 |---|---|---|---|
 | 0x0000~0x3000 | 12K | Mesh 协议栈 NVS | 3 个 4K 扇区（MESH_CFG_NVS_ADDR_DEF=0）：配网、密钥、配置等 settings |
-| 0x3000~0x7000 | 16K | 应用自定义 Mesh model store | 2 个 8K bank 轮换，≤32 个 key，值≤128B |
+| 0x3000~0x7000 | 16K | 应用自定义 Mesh model store | 2 个 8K bank 轮换，≤32 个 key，值≤128B；本项目裁剪为 2 个 key |
 | 0x7000~0x7100 | 256B | **OTA ImageFlag** | JumpIAP/IAP 上电读取；实际只有 4 字节 `{flag,FF,FF,FF}`；**CLP 在 OTA_ACTIVATE 时写** |
-| 0x7100~0x7E00 | 3.3K | 未见使用 | 空闲（根据你贴出的宏推断） |
+| 0x7100~0x7900 | 2K | **CLP 蜂鸣器记录** | 8 个 256B 槽（`CLP_DF_BUZ_OFF` / `CLP_BUZ_SLOTS`），仅 `CLP_F_BUZZER` 使用 |
+| 0x7900~0x7E00 | 1.25K | 未见使用 | 空闲 |
 | 0x7E00~0x7F00 | 256B | BLE 库 SNV | BLE_CFG_SNV_BLOCK=256 × NUM=1，通常存绑定信息 |
 | **0x7F00~0x8000** | 256B | **CLP 参数页** | 新增，仅 CFG 启用时使用，`CLP_DF_CFG_OFF` |
 
-### RAM（CLP 占用）
-`clp_ctx_t` 632B（帧接收 133B、发送 136B、应答 102B ×2 含去重缓存）+ CFG 缓冲 128B + Flash 写入中转 128B + 栈上临时缓冲（CRC 校验 128B、USB 读取 64B），合计约 0.9KB。
+### RAM（CLP 相关）
+`clp_ctx_t` 约 1.1KB（含 `CLP_LINK_MAX=3` 条链路状态，每条链路 133B 接收缓冲）；另加 CFG 缓冲 128B、Flash 写入中转 128B、USB 待发缓冲 136B、蜂鸣器播放器约 165B，以及栈上临时缓冲（CRC 校验 128B、USB 读取 64B）。可用 `CLP_LINK_MAX` 和 `CLP_MAX_PAYLOAD` 裁剪。
 
 ## OTA 与你现有 IAP 方案的衔接
 ```

@@ -133,7 +133,7 @@ TYPE=RSP 时 Payload[0] 为状态字，命令的返回数据紧随其后。
 | 去重 | 从机缓存最近一条 CMD 的 SEQ+GRP/CMD 及其应答；收到完全相同的请求直接回放缓存，**不重复执行**（重启、写参数、OTA_ACTIVATE 都因此安全）。`SYS.PING` 不去重，并会清空去重缓存 |
 | 重同步 | 帧 CRC 失败后，不是整帧丢弃，而是从该帧 SOF 的下一字节重新扫描，嵌在垃圾数据中的有效帧仍能被找出 |
 | 字节间隔超时 | 仅 UART 传输生效（20ms）。USB / BLE 不启用 |
-| 并发 | 除 OTA_DATA 窗口外，同一时刻只允许 1 个未应答请求 |
+| 并发 | 每条链路同一时刻只允许 1 个未应答请求；OTA 由 `OTA_START` 所在链路独占 |
 
 **主机建议超时**
 
@@ -168,7 +168,7 @@ TYPE=RSP 时 Payload[0] 为状态字，命令的返回数据紧随其后。
 | 防暴力破解 | 连续失败 5 次，锁定 5 s；锁定期内 `AUTH_REQ` 和 `AUTH_RESP`（不论有无 nonce）一律返回 `BUSY(3)`；锁定期满重新计数；成功一次清零 |
 | 空闲超时与保活 | 会话在**空闲 60 s** 或重启后失效。每收到一个合法帧（含 `OTA_DATA`、`OTA_END`）都会刷新计时，所以只在 `OTA_START` 前认证一次、传输超过 60 s 也不会让 `OTA_ACTIVATE` 误判超时；只要相邻两帧间隔不超过 60 s 即可 |
 | nonce 生成 | `SHA-256(UID ‖ CHIP_ID ‖ 毫秒时钟 ‖ 递增计数器 ‖ HAL熵16B)` 取前 8 字节。HAL 熵在 `clp_hal_rand()`：有 TRNG 就接 TRNG；没有则混合 `tmos_rand`、系统时钟，并建议在 `CLP_ENTROPY_EXTRA()` 里加入 ADC 悬空/温度传感器噪声、定时器低位。重要的是**重启后序列不能重复**，否则攻击者可以录下一次合法响应、重启设备后重放 |
-| 会话标志 | 认证成功后 `FL_AUTHED(0x20)` 出现在**所有** RSP 的状态字里，主机可据此判断会话是否仍有效 |
+| 会话标志 | 认证成功后 `FL_AUTHED(0x20)` 出现在**该链路**的 RSP 状态字里；认证会话按链路独立 |
 
 **密钥**：32 字节，由 `clp_secret.h` 的 `CLP_SECRET_KEY` 提供。当前是联调用的测试密钥 `"CLP_SECRET_KEY_1234567890ABCDEF!"`，**量产必须替换**为独立密钥（构建加 `-DCLP_PRODUCTION` 会在使用测试密钥时直接报错），并开启芯片的代码读保护，否则密钥能从 Flash 读出。
 
@@ -245,7 +245,7 @@ TYPE=RSP 时 Payload[0] 为状态字，命令的返回数据紧随其后。
 | 7 | OTA_INFO | 6 | `APP_VER(2) STAGE_VER(2) BL_VER(2)`；`STAGE_VER=0` 表示暂存区无效 |
 | 8 | MEM_INFO | 6 | `CODE_KB(2) DATA_KB(2) FREE_HEAP(2)`（FREE_HEAP 当前恒 0） |
 | 9 | VBAT_TEMP | 4 | `mV(u16) 0.1℃(i16)`，需开关 `CLP_F_VBAT` |
-| 10 | LINK_INFO | 3 | `TRANSPORT(1: 0=UART 1=USB 2=BLE) MAX_PAYLOAD(1) RSSI(i8，恒 0)` |
+| 10 | LINK_INFO | 3 | `TRANSPORT(1: 0=UART 1=USB 2=BLE 3=Mesh) MAX_PAYLOAD(1) RSSI(i8，恒 0)` |
 | 11 | CHIP_ID | 2 | `0x0500 | R8_CHIP_ID` |
 
 **STATE_FLAGS**
@@ -260,6 +260,8 @@ bit8 BLE_CONN*    bit9 USB_CONN*    bit10 SLEEP_PEND  bit11~15 用户位*
 ### 3.3 OTA（GRP=2）
 
 固件先下载到 **ImageB（暂存区 `0x27000`，152 KB）**，校验通过后置 IAP 标志并复位，由已有的 JumpIAP / IAP 完成 B→A 拷贝。**不支持断点续传**：中断后需重新 `OTA_START`，从头发送。
+
+OTA 状态为设备共享：`OTA_START` 成功后由该链路独占，其他链路发送 `OTA_DATA`、`OTA_END`、`OTA_ACTIVATE` 返回 `BUSY`；`OTA_QUERY` 仍可读取共享状态。
 
 | CMD | 名称 | TYPE | Payload |
 |---|---|---|---|
@@ -421,7 +423,7 @@ Byte12    保留
 | bit4 | ADC | `CLP_F_ADC` |
 | bit5 | PWM | `CLP_F_PWM` |
 | bit6 | DBG | `CLP_F_DBG` |
-| bit7 | BLE 传输 | 传输类型 |
+| bit7 | BLE / Mesh 传输 | 传输类型 |
 | bit10 | RTC | `CLP_F_RTC` |
 | bit8/9/11~15 | 保留 | |
 
@@ -644,7 +646,8 @@ enum { EVT_VND_SWITCH_CHANGED = 0 };
 
 void app_on_switch_changed(uint8_t state)
 {
-    clp_send_event(clp_app_ctx(), G_VND, EVT_VND_SWITCH_CHANGED, &state, 1);
+    /* 事件必须显式指定链路：CLP_APP_LINK_USB / BLE / MESH */
+    clp_app_send_event(CLP_APP_LINK_USB, G_VND, EVT_VND_SWITCH_CHANGED, &state, 1);
 }
 ```
 
@@ -652,7 +655,7 @@ void app_on_switch_changed(uint8_t state)
 
 ### 8.5 方式五：新增可配置参数
 
-不改协议栈，在 `clp_app_init()` 里注册一张参数表。`ID` 用 `0x0100~0x1FFF`：
+不改协议栈，在 `clp_app_init()` 之后通过 `clp_app_ctx()` 注册一张参数表。`ID` 用 `0x0100~0x1FFF`：
 
 ```c
 static uint8_t  g_default_channel;
@@ -664,11 +667,10 @@ static const clp_param_def_t k_my_params[] = {
     { PID(1, 0x0101),     0,       0,   &g_debounce_ms,    500,     0 },   /* U16 → 线路 ID 0x4101 */
 };
 
-void clp_app_init(void)
+/* 在 clp_app_init() 之后调用 */
+void app_clp_params_init(void)
 {
-    clp_init(&g_clp, CLP_TR_USB);
-    clp_param_register_user(&g_clp, k_my_params, 2);   /* 注册后自动加载已保存的值 */
-    clp_evt_boot(&g_clp);
+    clp_param_register_user(clp_app_ctx(), k_my_params, 2);   /* 注册后自动加载已保存的值 */
 }
 ```
 
@@ -707,6 +709,7 @@ void clp_app_init(void)
 |---|---|
 | 1.0 | 初版：SYS/INFO/OTA/CFG/USER/DBG；OTA 复用 WCH IAP（ImageB 暂存，无断点续传） |
 | 1.0（修订） | 认证加固：nonce 经 SHA-256 混合生成并在使用后擦除；锁定期内 AUTH_RESP 一律 BUSY；失败不撤销已有会话；`DBG.READ_MEM` 读 Flash 需认证 |
+| 1.0（多链路） | USB/BLE/Mesh 链路状态独立；应答/事件按链路发送；认证、去重、max_payload 隔离；OTA 由发起链路独占；BOOT 改为各链路首帧上报；移除 BLE 单包强制重置 RX |
 
 ---
 

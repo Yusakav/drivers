@@ -69,6 +69,9 @@
 #ifndef CLP_CFG_STORE_MAX
 #define CLP_CFG_STORE_MAX 128u  /* CFG 参数序列化上限 */
 #endif
+#ifndef CLP_LINK_MAX
+#define CLP_LINK_MAX     3u     /* USB / BLE / Mesh 三条链路，各自独立 RX、认证与分片状态 */
+#endif
 
 #define CLP_DEF_PAYLOAD_BLE 14u   /* BLE 默认 MTU 下；协商后用 clp_set_max_payload */
 
@@ -78,6 +81,9 @@
 #endif
 #ifndef CLP_BLE_PAYLOAD
 #define CLP_BLE_PAYLOAD  14u      /* BLE: MTU 23 时 6+14=20B，单包 notify 必成功 */
+#endif
+#ifndef CLP_MESH_PAYLOAD
+#define CLP_MESH_PAYLOAD 14u      /* Mesh 厂商模型：默认按不可分段安全长度，可在协商后调用 clp_app_set_max_payload */
 #endif
 #ifndef CLP_USB_PACKET
 #define CLP_USB_PACKET   64u      /* usb_cdc_port_write 单次上限 */
@@ -91,9 +97,22 @@
 #define CLP_BUZ_MAX_NOTES 40u
 #endif
 #define CLP_BUZ_RECORD_MAX (4u + 3u * CLP_BUZ_MAX_NOTES)   /* 124B */
+/* 旧版 128B 槽布局保留给仍使用旧协议实现的其他工程 */
 #define CLP_BUZ_SLOT_BASE  0x7100u   /* DataFlash 覆盖槽区，止于 0x7900（SNV 0x7E00 之前） */
 #define CLP_BUZ_SLOT_SIZE  128u
 #define CLP_BUZ_SLOT_NUM   16u
+
+/* 新版播放器：每条记录独占 256B 页，槽区仍为 0x7100~0x7900 */
+#ifndef CLP_DF_BUZ_OFF
+#define CLP_DF_BUZ_OFF     0x7100u
+#endif
+#ifndef CLP_BUZ_SLOTS
+#define CLP_BUZ_SLOTS      8u
+#endif
+
+#if CLP_F_BUZZER && !CLP_F_CFG
+#error "CLP_F_BUZZER requires CLP_F_CFG for DataFlash access"
+#endif
 #define CLP_BYTE_TIMEOUT_MS  20u    /* 帧内字节间隔超时，仅 UART 传输生效（USB/BLE 靠 CRC 重同步） */
 #define CLP_AUTH_IDLE_MS     60000u
 #define CLP_AUTH_MAX_FAIL    5u

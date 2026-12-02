@@ -6,13 +6,16 @@
 #include "clp_hal.h"
 #include "CH58xBLE_ROM.h"
 
-#include "CONFIG.h"              /* TMOS_GetSystemClock / tmos_rand（BLE 库） */
+#include "config.h"              /* TMOS_GetSystemClock / tmos_rand（BLE 库） */
 #include <string.h>
 
 /* ------------------------------------------------ 时间 */
 uint32_t clp_hal_ms(void)
 {
-    return (uint32_t)(((uint64_t)TMOS_GetSystemClock() * 625u) / 1000u);   /* 625us 单位 → ms */
+    uint32_t t = TMOS_GetSystemClock();
+
+    /* 625us 单位 → ms：625/1000 = 5/8，拆成 32 位运算，避免 64 位除法库 */
+    return (t / 8u) * 5u + ((t % 8u) * 5u) / 8u;
 }
 
 /* ------------------------------------------------ 系统 */
