@@ -83,12 +83,38 @@ void clp_hmac_sha256(const uint8_t *key, uint32_t kl, const uint8_t *m, uint32_t
 }
 
 /* ------------------------------------------------------------- 命令处理 */
+
+/* 生成一次性 nonce：SHA-256( UID | CHIP_ID | 毫秒时钟 | 递增计数器 | HAL 熵16B ) 取前 8 字节。
+ * 没有硬件 TRNG 时，不能只靠 rand()：重启后 nonce 序列若可预测，攻击者可录下一次合法响应再重放。
+ * 所以把「每次上电都不同」的量（HAL 熵源、请求到达时刻）与芯片 UID、计数器混合后再做 SHA-256 扰动。 */
+static void make_nonce(clp_ctx_t *c, uint8_t out[8])
+{
+    uint8_t in[8 + 2 + 4 + 4 + 16], h[32];
+    clp_hal_get_uid(in);
+    wr16(in + 8, clp_hal_chip_id());
+    wr32(in + 10, clp_hal_ms());
+    wr32(in + 14, ++c->auth_ctr);
+    clp_hal_rand(in + 18, 16);                              /* 有 TRNG 就在 HAL 里接 TRNG */
+    clp_sha256(in, sizeof in, h);
+    memcpy(out, h, 8);
+    memset(in, 0, sizeof in); memset(h, 0, sizeof h);
+}
+
+/* 锁定检查：连续失败 >=5 次后 5s 内 AUTH_REQ / AUTH_RESP 一律 BUSY */
+static int locked(clp_ctx_t *c, uint32_t now)
+{
+    if (c->auth_fail < CLP_AUTH_MAX_FAIL) return 0;
+    if ((int32_t)(now - c->auth_lock_until) < 0) return 1;
+    c->auth_fail = 0;                                       /* 锁定期满，重新计数 */
+    return 0;
+}
+
 int clp_h_auth_req(clp_ctx_t *c, const clp_req_t *q, clp_rsp_t *r)
 {
     CLP_UNUSED(q);
     if (!CLP_F_AUTH) return ST_UNSUPPORTED;
-    if ((int32_t)(clp_hal_ms() - c->auth_lock_until) < 0 && c->auth_fail >= CLP_AUTH_MAX_FAIL) return ST_BUSY;
-    clp_hal_rand(c->nonce, 8);
+    if (locked(c, clp_hal_ms())) return ST_BUSY;
+    make_nonce(c, c->nonce);
     c->nonce_ok = 1;
     memcpy(r->d, c->nonce, 8); r->len = 8;
     return ST_OK;
@@ -99,19 +125,19 @@ int clp_h_auth_resp(clp_ctx_t *c, const clp_req_t *q, clp_rsp_t *r)
     CLP_UNUSED(r);
     uint8_t mac[32], diff = 0;
     if (!CLP_F_AUTH) return ST_UNSUPPORTED;
+    uint32_t now = clp_hal_ms();
+    if (locked(c, now)) return ST_BUSY;                     /* 先判锁定，再判其它 */
     if (q->len != 8) return ST_LEN_ERR;
     if (!c->nonce_ok) return ST_STATE_ERR;
-    uint32_t now = CLP_HAS_ms ? clp_hal_ms() : 0;
-    if (c->auth_fail >= CLP_AUTH_MAX_FAIL) {
-        if ((int32_t)(now - c->auth_lock_until) < 0) return ST_BUSY;
-        c->auth_fail = 0;
-    }
-    c->nonce_ok = 0;                                        /* 随机数一次有效 */
+
+    c->nonce_ok = 0;                                        /* 一次有效：无论成败立即作废 */
     clp_hmac_sha256(clp_hal_auth_key(), CLP_AUTH_KEY_LEN, c->nonce, 8, mac);
+    memset(c->nonce, 0, sizeof c->nonce);                   /* 并擦除 */
     for (int i = 0; i < 8; i++) diff |= (uint8_t)(mac[i] ^ q->p[i]);   /* 恒定时间比较 */
-    if (diff) {
+    memset(mac, 0, sizeof mac);
+
+    if (diff) {                                             /* 失败只计数，不撤销已有会话（防止被一个坏包打断 OTA） */
         if (++c->auth_fail >= CLP_AUTH_MAX_FAIL) c->auth_lock_until = now + CLP_AUTH_LOCK_MS;
-        c->authed = 0;
         return ST_AUTH_ERR;
     }
     c->auth_fail = 0; c->authed = 1; c->auth_last = now;

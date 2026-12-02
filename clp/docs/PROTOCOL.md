@@ -145,14 +145,40 @@ TYPE=RSP 时 Payload[0] 为状态字，命令的返回数据紧随其后。
 
 ### 2.4 认证
 
-标 🔒 的命令需先认证，否则返回 `AUTH_ERR`。
+标 🔒 的命令需先认证，否则返回 `AUTH_ERR`。当前需认证的命令：`SYS.RESET`、`OTA.START`、`OTA.ACTIVATE`、`DBG.WRITE_MEM`，以及 `DBG.READ_MEM` 读取 **CodeFlash** 时（读 RAM 无需认证）。
 
-1. 主机 `SYS.AUTH_REQ` → 从机返回 8 字节随机数 `N`（一次有效）
-2. 主机 `SYS.AUTH_RESP`，载荷 = `HMAC-SHA256(Key, N)` 的前 8 字节
-3. 通过后会话 `AUTHED`；**空闲 60 s 或重启后失效**
-4. 连续失败 5 次锁定 5 s（期间返回 `BUSY`）
+**握手时序**
 
-密钥 32 字节，由 `clp_secret.h` 的 `CLP_SECRET_KEY` 提供。当前需认证的命令：`SYS.RESET`、`OTA.START`、`OTA.ACTIVATE`、`DBG.WRITE_MEM`。
+```
+主机                                         MCU
+ │── SYS.AUTH_REQ  (GRP0 CMD7, LEN=0) ─────►│  生成一次性 nonce[8]，置 nonce_ok=1
+ │◄──────── RSP: STATUS(1) + NONCE(8) ──────│  STATUS=0x00（若已认证则带 FL_AUTHED 0x20）
+ │── SYS.AUTH_RESP (GRP0 CMD8, LEN=8) ─────►│  载荷 = HMAC-SHA256(Key, NONCE)[0..7]
+ │◄──────────── RSP: STATUS ────────────────│  通过：authed=1，此后所有 RSP 的 Payload[0] 带 FL_AUTHED
+```
+
+**MCU 端规则**
+
+| 规则 | 说明 |
+|---|---|
+| 受保护命令拦截 | 命令表中标 `CMDF_AUTH` 的命令，分发前先检查会话是否过期、`authed` 是否为真；否则直接返回 `AUTH_ERR(7)` |
+| 一次性 nonce | `AUTH_RESP` 收到后**无论成败**立即作废并擦除 nonce，同一组 NONCE+MAC 无法重放；没有 nonce 时发 `AUTH_RESP` 返回 `STATE_ERR` |
+| 恒定时间比较 | 逐字节异或累加后统一判断，避免计时侧信道 |
+| 失败不撤销会话 | 已认证状态下，一个失败的 `AUTH_RESP` 只计入失败次数，**不会**把当前会话踢掉（防止 OTA 中途被一个坏包打断） |
+| 防暴力破解 | 连续失败 5 次，锁定 5 s；锁定期内 `AUTH_REQ` 和 `AUTH_RESP`（不论有无 nonce）一律返回 `BUSY(3)`；锁定期满重新计数；成功一次清零 |
+| 空闲超时与保活 | 会话在**空闲 60 s** 或重启后失效。每收到一个合法帧（含 `OTA_DATA`、`OTA_END`）都会刷新计时，所以只在 `OTA_START` 前认证一次、传输超过 60 s 也不会让 `OTA_ACTIVATE` 误判超时；只要相邻两帧间隔不超过 60 s 即可 |
+| nonce 生成 | `SHA-256(UID ‖ CHIP_ID ‖ 毫秒时钟 ‖ 递增计数器 ‖ HAL熵16B)` 取前 8 字节。HAL 熵在 `clp_hal_rand()`：有 TRNG 就接 TRNG；没有则混合 `tmos_rand`、系统时钟，并建议在 `CLP_ENTROPY_EXTRA()` 里加入 ADC 悬空/温度传感器噪声、定时器低位。重要的是**重启后序列不能重复**，否则攻击者可以录下一次合法响应、重启设备后重放 |
+| 会话标志 | 认证成功后 `FL_AUTHED(0x20)` 出现在**所有** RSP 的状态字里，主机可据此判断会话是否仍有效 |
+
+**密钥**：32 字节，由 `clp_secret.h` 的 `CLP_SECRET_KEY` 提供。当前是联调用的测试密钥 `"CLP_SECRET_KEY_1234567890ABCDEF!"`，**量产必须替换**为独立密钥（构建加 `-DCLP_PRODUCTION` 会在使用测试密钥时直接报错），并开启芯片的代码读保护，否则密钥能从 Flash 读出。
+
+**跨端测试向量**（主机与 MCU 实现对拍用）
+
+| 项 | 值 |
+|---|---|
+| Key | `CLP_SECRET_KEY_1234567890ABCDEF!`（ASCII，32 字节） |
+| NONCE | `00 01 02 03 04 05 06 07` |
+| HMAC-SHA256 前 8 字节（AUTH_RESP 载荷） | `21 F7 6C B8 81 A9 2C 5B` |
 
 ### 2.5 延迟动作
 
@@ -354,13 +380,13 @@ Byte12    保留
 | CMD | 名称 | 请求 | 应答数据 |
 |---|---|---|---|
 | 0 | ECHO | 任意（≤ `CLP_RSP_MAX`） | 原样返回 |
-| 1 | READ_MEM | `ADDR(4) LEN(1)`，LEN ≤ 128 | 数据 |
+| 1 | READ_MEM | `ADDR(4) LEN(1)`，LEN ≤ 128 | 数据（读 Flash 需认证） |
 | 2 | WRITE_MEM 🔒 | `ADDR(4) + DATA` | — |
 | 3 | LOG_CTRL | `LEVEL(1) ENABLE(1)` | — |
 | 4 | FAULT_DUMP | 无 | `mcause(4) mepc(4) mtval(4) sp(4)`；无记录返回 `STATE_ERR` |
 | 5 | *（保留）* | | 原 SELFTEST，未实现 |
 
-内存白名单：读 = RAM（`0x20000000` 起 32KB）+ CodeFlash（`< 0x70000`）；写 = 仅 RAM。不在白名单返回 `BAD_PARAM`。
+内存白名单：读 = RAM（`0x20000000` 起 32KB，免认证）+ CodeFlash（`< 0x70000`，**需认证**，因为固件里含认证密钥）；写 = 仅 RAM（需认证）。不在白名单返回 `BAD_PARAM`。
 `FAULT_DUMP` 需要在异常入口调用 `clp_ch58x_fault_record(mcause, mepc, mtval, sp)` 保存现场。
 
 ---
@@ -680,6 +706,7 @@ void clp_app_init(void)
 | 版本 | 变更 |
 |---|---|
 | 1.0 | 初版：SYS/INFO/OTA/CFG/USER/DBG；OTA 复用 WCH IAP（ImageB 暂存，无断点续传） |
+| 1.0（修订） | 认证加固：nonce 经 SHA-256 混合生成并在使用后擦除；锁定期内 AUTH_RESP 一律 BUSY；失败不撤销已有会话；`DBG.READ_MEM` 读 Flash 需认证 |
 
 ---
 

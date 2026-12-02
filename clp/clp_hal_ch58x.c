@@ -5,6 +5,7 @@
 #include "clp.h"
 #include "clp_hal.h"
 #include "CH58xBLE_ROM.h"
+
 #include "CONFIG.h"              /* TMOS_GetSystemClock / tmos_rand（BLE 库） */
 #include <string.h>
 
@@ -114,10 +115,18 @@ int clp_hal_df_write(uint32_t off, const void *buf, uint32_t n) { return EEPROM_
 #if CLP_F_AUTH
 #include "clp_secret.h"                         /* 提供 const uint8_t CLP_SECRET_KEY[32]，不要提交到公开仓库 */
 const uint8_t *clp_hal_auth_key(void) { return CLP_SECRET_KEY; }
+/* 熵输入（协议栈会再与 UID/时钟/计数器做 SHA-256 混合）。
+ * 我没法确认 CH582M 是否带硬件 TRNG（请查数据手册）：有的话把这里换成 TRNG 读数；
+ * 没有的话，把 ADC 悬空引脚 / 温度传感器采样噪声、定时器计数器低位等填进 CLP_ENTROPY_EXTRA()。 */
+#ifndef CLP_ENTROPY_EXTRA
+#define CLP_ENTROPY_EXTRA() 0u
+#endif
 void clp_hal_rand(uint8_t *buf, uint8_t n)
 {
-    /* tmos_rand 是伪随机，只用于调试；量产请混入 ADC 噪声/温度传感器/唯一ID 等熵源 */
-    while (n) { uint32_t r = tmos_rand(); for (int i = 0; i < 4 && n; i++, n--) { *buf++ = (uint8_t)r; r >>= 8; } }
+    while (n) {
+        uint32_t r = tmos_rand() ^ (uint32_t)(TMOS_GetSystemClock() * 2654435761u) ^ (uint32_t)CLP_ENTROPY_EXTRA();
+        for (int i = 0; i < 4 && n; i++, n--) { *buf++ = (uint8_t)r; r >>= 8; }
+    }
 }
 #endif
 

@@ -64,12 +64,11 @@ void clp_app_on_ble_rx(const uint8_t *p, uint16_t n)
 void clp_app_poll(void)
 {
 #if CLP_USB_PUMP
-    uint8_t buf[64];
-    for (int i = 0; i < 4; i++) {                     /* 每次轮询最多取 256B，避免长时间占用主循环 */
-        uint8_t n = usb_cdc_read(buf, sizeof buf);
-        if (!n) break;
-        clp_rx_buf(&g_clp, buf, n);                   /* 字节流：帧可跨多次读取 */
-    }
+    uint8_t buf[128u];
+    // for (int i = 0; i < 4; i++) {                     /* 每次轮询最多取 256B，避免长时间占用主循环 */
+    uint8_t n = usb_cdc_read(buf, 128);
+    if (n != 0) clp_rx_buf(&g_clp, buf, n);                   /* 字节流：帧可跨多次读取 */
+    // }
 #endif
     clp_poll(&g_clp);
 }

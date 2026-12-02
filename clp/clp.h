@@ -48,16 +48,13 @@ enum { SYS_PING, SYS_REBOOT, SYS_RESET, SYS_ENTER_BL, SYS_SLEEP,
 enum { INFO_GET, INFO_STATS, INFO_CLR_STATS };
 enum { OTA_START, OTA_DATA, OTA_END, OTA_QUERY, OTA_ABORT, OTA_ACTIVATE };
 enum { CFG_GET, CFG_SET, CFG_SAVE, CFG_DEFAULT };
-enum { USER_GPIO_SET, USER_GPIO_GET, USER_ADC_READ, USER_PWM_SET,
-       USER_BUZ_PLAY = 8, USER_BUZ_STOP, USER_BUZ_TONE, USER_BUZ_STATUS,
-       USER_BUZ_LIST, USER_BUZ_GET, USER_BUZ_SET, USER_BUZ_DEL,
-       USER_BUZ_PREVIEW, USER_BUZ_DONE, USER_RAW = 31 };
+enum { USER_GPIO_SET, USER_GPIO_GET, USER_ADC_READ, USER_PWM_SET, USER_RAW = 31 };
 enum { DBG_ECHO, DBG_READ_MEM, DBG_WRITE_MEM, DBG_LOG_CTRL, DBG_FAULT_DUMP, DBG_SELFTEST };
 
 /* ---- 事件号（GRP/CMD 即事件 ID）---- */
 enum { EVT_SYS_BOOT = 0, EVT_SYS_ALERT = 1, EVT_SYS_WAKE = 2 };
 enum { EVT_OTA_PROGRESS = 0, EVT_OTA_DONE = 1 };
-enum { EVT_USER_GPIO = 0, EVT_USER_RAW = 1, EVT_USER_BUZ_DONE = 17 };
+enum { EVT_USER_GPIO = 0, EVT_USER_RAW = 1 };
 enum { EVT_DBG_LOG = 0, EVT_DBG_FAULT = 1 };
 
 /* GET_INFO 字段掩码 */
@@ -123,7 +120,7 @@ struct clp_ctx {
     uint8_t  ra_on, ra_next, ra_h1; uint16_t ra_len; uint8_t ra_buf[CLP_REASM_MAX];
 #endif
     /* 认证 */
-    uint8_t  authed, nonce_ok, auth_fail; uint8_t nonce[8];
+    uint8_t  authed, nonce_ok, auth_fail; uint8_t nonce[8]; uint32_t auth_ctr;
     uint32_t auth_last, auth_lock_until;
     /* 延迟动作 */
     uint8_t  pend, pend_arg[3]; uint32_t pend_due;

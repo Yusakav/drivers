@@ -13,7 +13,6 @@ static uint16_t caps(const clp_ctx_t *c)
     if (CLP_F_AUTH)                                      v |= 1u << 1;   /* AUTH */
     if (CLP_HAS_df_read && CLP_HAS_df_write && CLP_HAS_df_erase)          v |= 1u << 2;   /* CFG */
     if (CLP_F_DBG)                                       v |= 1u << 6;   /* DBG */
-    if (CLP_F_BUZZER)                                    v |= 1u << 8;   /* BUZZER */
     if (CLP_HAS_gpio_cfg || CLP_HAS_gpio_read)                       v |= 1u << 3;
     if (CLP_HAS_adc_read)                                       v |= 1u << 4;
     if (CLP_HAS_pwm_set)                                        v |= 1u << 5;

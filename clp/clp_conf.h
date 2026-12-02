@@ -85,7 +85,7 @@
 
 /* ---------------- 蜂鸣器外设扩展（GRP=4 USER, CMD 8~17）---------------- */
 #ifndef CLP_F_BUZZER
-#define CLP_F_BUZZER     1
+#define CLP_F_BUZZER     0
 #endif
 #ifndef CLP_BUZ_MAX_NOTES
 #define CLP_BUZ_MAX_NOTES 40u
@@ -103,10 +103,10 @@
 
 /* ---------------- 设备信息（INFO 命令返回）---------------- */
 #ifndef CLP_HW_VER
-#define CLP_HW_VER      0x1000u         /* HW_VER(1,0,0) */
+#define CLP_HW_VER      HW_VER(1,0,0)         /* HW_VER(1,0,0) */
 #endif
 #ifndef CLP_FW_VER
-#define CLP_FW_VER      0x0040u         /* FW_VER(0,1,0) = (1<<6)；按项目版本修改 */
+#define CLP_FW_VER      FW_VER(0,1,1)         /* FW_VER(0,1,0) = (1<<6)；按项目版本修改 */
 #endif
 #ifndef CLP_BL_VER
 #define CLP_BL_VER      0x0000u

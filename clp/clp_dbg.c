@@ -24,10 +24,12 @@ static int h_echo(clp_ctx_t *c, const clp_req_t *q, clp_rsp_t *r)
 
 static int h_read_mem(clp_ctx_t *c, const clp_req_t *q, clp_rsp_t *r)
 {
-    CLP_UNUSED(c);
-        if (q->len != 5) return ST_LEN_ERR;
+    if (q->len != 5) return ST_LEN_ERR;
     uint32_t addr = rd32(q->p); uint8_t n = q->p[4];
-    if (n == 0 || n > CLP_RSP_MAX || !mem_ok(addr, n, 0)) return ST_BAD_PARAM;
+    if (n == 0 || n > 128 || !mem_ok(addr, n, 0)) return ST_BAD_PARAM;
+    /* CodeFlash 里有固件和认证密钥：读 Flash 必须已认证；RAM 可免认证读 */
+    int in_ram = addr >= CLP_RAM_BASE && addr + n <= CLP_RAM_BASE + CLP_RAM_SIZE;
+    if (!in_ram && !c->authed) return ST_AUTH_ERR;
     memcpy(r->d, (const void *)(uintptr_t)addr, n); r->len = n;
     return ST_OK;
 }
