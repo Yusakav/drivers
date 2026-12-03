@@ -156,7 +156,7 @@ void clp_app_poll(void)
 
 /* 业务自定义命令入口（USER 组 CMD=31）：按 mesh_switch 的功能填充 */
 #if CLP_F_USER_RAW
-int clp_hal_user_raw(const uint8_t *in, uint16_t n, uint8_t *out, uint16_t *outn, uint16_t outmax)
+__attribute__((weak)) int clp_hal_user_raw(const uint8_t *in, uint16_t n, uint8_t *out, uint16_t *outn, uint16_t outmax)
 {
     (void)in; (void)n; (void)out; (void)outmax;
     *outn = 0;
